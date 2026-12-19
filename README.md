@@ -160,6 +160,9 @@ bundle exec rake build
 ruby script/verify_upstream_mappings.rb
 ```
 
+The mapping check uses the upstream revisions that define the supported enum values.
+Set `WEBGPU_HEADER_URL` and `DAWN_JSON_URL` to check newer revisions when updating the bindings.
+
 ## License
 
 This project is available under the MIT License.

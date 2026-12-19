@@ -5,13 +5,14 @@ require "json"
 require "open-uri"
 require_relative "../lib/dawn/native/enums_ext"
 
+# These upstream snapshots match the enum ABI implemented by the binding.
 WEBGPU_HEADER_URL = ENV.fetch(
   "WEBGPU_HEADER_URL",
-  "https://raw.githubusercontent.com/webgpu-native/webgpu-headers/main/webgpu.h"
+  "https://raw.githubusercontent.com/webgpu-native/webgpu-headers/3eb62edb1ea5b018ea97b2b7036dc89645ec9bae/webgpu.h"
 )
 DAWN_JSON_URL = ENV.fetch(
   "DAWN_JSON_URL",
-  "https://raw.githubusercontent.com/google/dawn/main/src/dawn/dawn.json"
+  "https://raw.githubusercontent.com/google/dawn/60e2510e831e797e6238c46d500c2663a6615dc7/src/dawn/dawn.json"
 )
 DAWN_FEATURE_OFFSET = 0x00050000
 IGNORED_ALIASES = %i[FRAME_BUFFER_FETCH NORM16_TEXTURE_FORMATS].freeze
