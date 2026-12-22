@@ -8,6 +8,7 @@ module Dawn
       OPTIONAL_SYMBOLS = %i[
         wgpuInstanceEnumerateAdapters
         wgpuDevicePoll
+        wgpuGetVersion
       ].freeze
 
       def attach_function(name, *args)

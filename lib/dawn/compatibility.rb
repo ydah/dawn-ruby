@@ -244,8 +244,13 @@ module Dawn
         mod = Module.new do
           private
 
-          def wait_for_map(status_holder, _future = nil)
+          def wait_for_map(status_holder, _future = nil, timeout: nil)
+            deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + timeout if timeout
             until status_holder[:done]
+              if deadline && Process.clock_gettime(Process::CLOCK_MONOTONIC) >= deadline
+                raise WGPU::TimeoutError, "GPU operation timed out after #{timeout} seconds"
+              end
+
               Dawn::Compatibility.poll_device(@device, wait: false)
               sleep(0.001)
             end
