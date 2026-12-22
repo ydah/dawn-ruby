@@ -132,7 +132,9 @@ module DawnExamples
         view: @depth_view,
         depth_load_op: :clear,
         depth_store_op: :store,
-        depth_clear_value: clear_depth
+        depth_clear_value: clear_depth,
+        stencil_load_op: :undefined,
+        stencil_store_op: :undefined
       }
     end
 
