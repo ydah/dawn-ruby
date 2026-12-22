@@ -26,5 +26,22 @@ module Dawn
       layout :chain, WGPU::Native::ChainedStruct,
              :allow_non_uniform_derivatives, :uint32
     end
+
+    class DawnLimitsTail < FFI::Struct
+      layout :max_storage_buffers_in_vertex_stage, :uint32,
+             :max_storage_textures_in_vertex_stage, :uint32,
+             :max_storage_buffers_in_fragment_stage, :uint32,
+             :max_storage_textures_in_fragment_stage, :uint32
+    end
+
+    class BindGroupLayoutEntry < FFI::Struct
+      layout :next_in_chain, :pointer,
+             :binding, :uint32,
+             :visibility, :uint64,
+             :buffer, WGPU::Native::BufferBindingLayout,
+             :sampler, WGPU::Native::SamplerBindingLayout,
+             :texture, WGPU::Native::TextureBindingLayout,
+             :storage_texture, WGPU::Native::StorageTextureBindingLayout
+    end
   end
 end

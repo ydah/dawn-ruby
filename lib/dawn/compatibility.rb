@@ -4,6 +4,9 @@ module Dawn
   module Compatibility
     class << self
       def patch!
+        patch_enum_values!
+        patch_limits_size!
+        patch_bind_group_layout_entries!
         patch_instance_from_handle!
         patch_adapter_instance_tracking!
         patch_enumerate_adapters!
@@ -46,7 +49,7 @@ module Dawn
         return [] if supported[:feature_count].zero? || supported[:features].null?
 
         supported[:features].read_array_of_uint32(supported[:feature_count]).map do |value|
-          Dawn::FeatureNameExt.symbol_for(value)
+          Dawn::FeatureNameExt.symbol_for(feature_value_from_dawn(value))
         end
       end
 
@@ -57,7 +60,18 @@ module Dawn
       end
 
       def normalize_feature_value(feature)
-        Dawn::FeatureNameExt.value_for(feature)
+        feature_value_to_dawn(Dawn::FeatureNameExt.value_for(feature))
+      end
+
+      def feature_value_to_dawn(value)
+        values = Dawn::EnumValues::WGPU_TO_DAWN.fetch("FeatureName")
+        return value unless values.key?(value)
+
+        values[value] || raise(ArgumentError, "Feature not supported by Dawn: #{Dawn::FeatureNameExt.symbol_for(value)}")
+      end
+
+      def feature_value_from_dawn(value)
+        Dawn::EnumValues::WGPU_TO_DAWN.fetch("FeatureName").key(value) || value
       end
 
       def process_events_for_device(device)
@@ -68,6 +82,67 @@ module Dawn
       end
 
       private
+
+      def patch_enum_values!
+        return if @enum_values_patched
+
+        Dawn::EnumValues::WGPU_TO_DAWN.each do |name, values|
+          next unless WGPU::Native.const_defined?(name, false)
+
+          enum = WGPU::Native.const_get(name, false)
+          kv_map = enum.to_h.filter_map do |symbol, value|
+            next [symbol, value] unless values.key?(value)
+
+            [symbol, values[value]] if values[value]
+          end.to_h
+          enum.instance_variable_set(:@kv_map, kv_map)
+          enum.instance_variable_set(:@vk_map, kv_map.invert)
+        end
+        @enum_values_patched = true
+      end
+
+      def patch_limits_size!
+        tail_offset = WGPU::Native::SupportedLimits.offset_of(:limits) +
+                      WGPU::Native::Limits.offset_of(:max_immediate_size) + 4
+        tail_size = Dawn::Native::DawnLimitsTail.size
+        mod = Module.new do
+          define_method(:new) do |*args|
+            return super(*args) unless args.empty?
+
+            pointer = FFI::MemoryPointer.new(tail_offset + tail_size)
+            pointer.put_array_of_uint32(tail_offset, Array.new(tail_size / 4, 0xFFFFFFFF))
+            super(pointer)
+          end
+        end
+
+        WGPU::Native::SupportedLimits.singleton_class.prepend(mod)
+        WGPU::Native::RequiredLimits.singleton_class.prepend(mod)
+      end
+
+      def patch_bind_group_layout_entries!
+        mod = Module.new do
+          private
+
+          def build_descriptor(label:, entries:)
+            desc, keepalive = super
+            source = WGPU::Native::BindGroupLayoutEntry
+            target = Dawn::Native::BindGroupLayoutEntry
+            head_size = target.offset_of(:buffer)
+            tail_offset = source.offset_of(:buffer)
+            entries_ptr = FFI::MemoryPointer.new(target, desc[:entry_count])
+            desc[:entry_count].times do |index|
+              from = desc[:entries] + (index * source.size)
+              to = entries_ptr + (index * target.size)
+              to.put_bytes(0, from.read_bytes(head_size))
+              to.put_bytes(head_size, (from + tail_offset).read_bytes(target.size - head_size))
+            end
+            desc[:entries] = entries_ptr
+            [desc, keepalive + [entries_ptr]]
+          end
+        end
+
+        WGPU::BindGroupLayout.prepend(mod)
+      end
 
       def patch_instance_from_handle!
         singleton = WGPU::Instance.singleton_class
@@ -204,33 +279,34 @@ module Dawn
 
       def patch_queue_wait!
         mod = Module.new do
-          def on_submitted_work_done(device: nil)
+          def on_submitted_work_done(device: nil, timeout: nil)
             device ||= @device
+            deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + timeout if timeout
             status_holder = { done: false, status: nil }
 
             callback = FFI::Function.new(
               :void, [:uint32, :pointer, :pointer]
             ) do |status, _userdata1, _userdata2|
               status_holder[:done] = true
-              status_holder[:status] = Native::QueueWorkDoneStatus[status]
+              status_holder[:status] = WGPU::Native::QueueWorkDoneStatus[status]
             end
 
-            callback_info = Native::QueueWorkDoneCallbackInfo.new
+            callback_info = WGPU::Native::QueueWorkDoneCallbackInfo.new
             callback_info[:next_in_chain] = nil
-            callback_info[:mode] = 1
+            callback_info[:mode] = WGPU::Native::CallbackMode[:allow_process_events]
             callback_info[:callback] = callback
             callback_info[:userdata1] = nil
             callback_info[:userdata2] = nil
 
-            Native.wgpuQueueOnSubmittedWorkDone(@handle, callback_info)
+            WGPU::Native.wgpuQueueOnSubmittedWorkDone(@handle, callback_info)
 
-            if device
-              until status_holder[:done]
-                Dawn::Compatibility.poll_device(device, wait: false)
-                sleep(0.001)
+            until status_holder[:done]
+              if deadline && Process.clock_gettime(Process::CLOCK_MONOTONIC) >= deadline
+                raise WGPU::TimeoutError, "GPU operation timed out after #{timeout} seconds"
               end
-            else
-              sleep(0.001) until status_holder[:done]
+
+              Dawn::Compatibility.poll_device(device, wait: false) if device
+              sleep(0.001)
             end
 
             status_holder[:status]
@@ -269,15 +345,15 @@ module Dawn
               :void, [:uint32, :pointer, :pointer, :pointer]
             ) do |status, compilation_info_ptr, _userdata1, _userdata2|
               result_holder[:done] = true
-              result_holder[:status] = Native::CompilationInfoRequestStatus[status]
+              result_holder[:status] = WGPU::Native::CompilationInfoRequestStatus[status]
 
               unless compilation_info_ptr.null?
-                info = Native::CompilationInfo.new(compilation_info_ptr)
+                info = WGPU::Native::CompilationInfo.new(compilation_info_ptr)
                 count = info[:message_count]
                 if count > 0 && !info[:messages].null?
                   count.times do |i|
-                    msg_ptr = info[:messages] + (i * Native::CompilationMessage.size)
-                    msg = Native::CompilationMessage.new(msg_ptr)
+                    msg_ptr = info[:messages] + (i * WGPU::Native::CompilationMessage.size)
+                    msg = WGPU::Native::CompilationMessage.new(msg_ptr)
                     message_text = if msg[:message][:data] && !msg[:message][:data].null? && msg[:message][:length] > 0
                                      msg[:message][:data].read_string(msg[:message][:length])
                                    else
@@ -296,14 +372,14 @@ module Dawn
               end
             end
 
-            callback_info = Native::CompilationInfoCallbackInfo.new
+            callback_info = WGPU::Native::CompilationInfoCallbackInfo.new
             callback_info[:next_in_chain] = nil
-            callback_info[:mode] = 1
+            callback_info[:mode] = WGPU::Native::CallbackMode[:allow_process_events]
             callback_info[:callback] = callback
             callback_info[:userdata1] = nil
             callback_info[:userdata2] = nil
 
-            Native.wgpuShaderModuleGetCompilationInfo(@handle, callback_info)
+            WGPU::Native.wgpuShaderModuleGetCompilationInfo(@handle, callback_info)
 
             until result_holder[:done]
               Dawn::Compatibility.poll_device(@device, wait: false)

@@ -12,6 +12,7 @@ require "wgpu"
 
 require_relative "dawn/compatibility"
 require_relative "dawn/native/enums_ext"
+require_relative "dawn/native/enum_values"
 require_relative "dawn/native/structs_ext"
 require_relative "dawn/native/functions_ext"
 require_relative "dawn/native/proc_table"

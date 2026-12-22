@@ -63,9 +63,6 @@ module Dawn
 
     def create_with_toggles(toggles)
       desc = WGPU::Native::InstanceDescriptor.new
-      desc[:features][:next_in_chain] = nil
-      desc[:features][:timed_wait_any_enable] = 0
-      desc[:features][:timed_wait_any_max_count] = 0
 
       toggles_desc = toggles.to_descriptor
       desc[:next_in_chain] = toggles_desc.to_ptr

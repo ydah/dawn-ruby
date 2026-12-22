@@ -22,5 +22,5 @@ Gem::Specification.new do |spec|
   spec.extensions = ["ext/dawn/extconf.rb"]
 
   spec.add_dependency "ffi", "~> 1.15"
-  spec.add_dependency "wgpu", "~> 1.1"
+  spec.add_dependency "wgpu", "~> 2.0"
 end

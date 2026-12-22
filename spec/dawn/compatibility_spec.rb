@@ -19,11 +19,11 @@ RSpec.describe "compatibility contract" do
     expect(symbols).to include(:wgpuInstanceEnumerateAdapters)
   end
 
-  it "normalizes feature names using the latest WebGPU header mapping" do
+  it "normalizes feature names to Dawn feature values" do
     skip "requires Dawn shared library and runtime: #{DAWN_COMPATIBILITY_RUNTIME_ERROR.message}" if defined?(DAWN_COMPATIBILITY_RUNTIME_ERROR)
 
-    expect(WGPU::Device.send(:normalize_feature_name, :core_features_and_limits)).to eq(0x00000001)
-    expect(WGPU::Device.send(:normalize_feature_name, :timestamp_query)).to eq(0x00000009)
-    expect(WGPU::Device.send(:normalize_feature_name, :subgroups)).to eq(0x00000012)
+    expect(WGPU::Device.send(:normalize_feature_name, :core_features_and_limits)).to eq(0x00000012)
+    expect(WGPU::Device.send(:normalize_feature_name, :timestamp_query)).to eq(0x00000003)
+    expect(WGPU::Device.send(:normalize_feature_name, :subgroups)).to eq(0x00000011)
   end
 end
